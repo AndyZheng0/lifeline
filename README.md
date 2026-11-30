@@ -2,6 +2,14 @@
 
 LifeLine is a Streamlit dashboard backed by a fine-tuned **Unsloth Qwen3.5-2B Decision model**. It predicts whether a customer will cancel within 90 days. The dashboard includes account probabilities, risk tiers, customer segments, and probability-weighted monthly revenue exposure. An optional Unsloth chat model suggests next steps for individual accounts.
 
+## Hosted demo on TrueNAS
+
+LifeLine runs as a custom Docker app on Andy's TrueNAS SCALE server. The image installs `requirements.txt` and packages the Streamlit app, synthetic datasets, and saved churn scores. Streamlit listens on port `8501` in the container. Tailscale Funnel forwards public HTTPS traffic on port `8443` to the app through TrueNAS's loopback port `30502`.
+
+The Tailscale device name changed to `lifeline`. Open the [hosted LifeLine dashboard](https://lifeline.tailf6f4a8.ts.net:8443/).
+
+When you select **Get suggestions** in an account profile, LifeLine requests retention next steps from a separate Unsloth chat model on the same server. The dashboard can use a saved churn score during this request. The hosted test confirmed a successful live suggestion request in Unsloth's logs. Model settings and API keys are loaded from the server-side `.env` file.
+
 ## Quick start — existing setup
 
 From the repository folder:
