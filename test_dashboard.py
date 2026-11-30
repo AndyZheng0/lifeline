@@ -17,7 +17,7 @@ from typesafe_sdk import TypeSafeClient
 
 from data_loader import load_data, model_input, FEATURES, OUTCOMES, TARGET, ROOT
 from analytics import enrich, segments, signal_summary
-from integrations import (get_churn_predictions, get_churn_explanations,
+from integrations import (get_churn_predictions, get_churn_explanations, SuggestionError,
                           generate_retention_actions, validate_predictions,
                           load_saved_predictions)
 from model_api import PredictionError
@@ -141,9 +141,40 @@ class DashboardTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             load_saved_predictions(changed,ROOT/'data/lifeline_predictions.csv')
 
-    def test_disabled_integrations(self):
+    def test_disabled_explainability(self):
         self.assertIsNone(get_churn_explanations(self.raw,None))
-        self.assertIsNone(generate_retention_actions(self.raw,None))
+
+    def test_account_suggestions_from_unsloth(self):
+        config = {
+            'UNSLOTH_CHAT_URL': 'http://127.0.0.1:9999/v1',
+            'UNSLOTH_CHAT_MODEL': 'fixture-chat-model',
+            'UNSLOTH_CHAT_API_KEY': 'test-key',
+        }
+        with patch.dict(os.environ, config):
+            app = self.app()
+            customer = self.raw.loc[self.raw.dataset_split == 'Test', 'customer_id'].iloc[0]
+            app.text_input(key='global_search').set_value(customer).run()
+            next(s for s in app.selectbox if s.label == 'Open customer profile').select(customer).run()
+            reply = '1. Confirm the reason for the usage decline before planning training.'
+            with patch('integrations.httpx2.post') as post:
+                post.return_value.json.return_value = {'choices': [{'message': {'content': reply}}]}
+                self.button(app, 'Get suggestions').click().run()
+                self.assert_clean(app)
+                self.assertIn(reply, [text.value for text in app.text])
+                args, kwargs = post.call_args
+                self.assertEqual(args[0], 'http://127.0.0.1:9999/v1/chat/completions')
+                self.assertEqual(kwargs['headers']['Authorization'], 'Bearer test-key')
+                self.assertEqual(kwargs['json']['model'], 'fixture-chat-model')
+                context = json.loads(kwargs['json']['messages'][1]['content'])
+                self.assertEqual(set(context['account_measurements']), set(FEATURES))
+                self.assertEqual(context['existing_90_day_churn_score'],
+                                 app.session_state['predictions'].set_index('customer_id').loc[customer, 'churn_probability'])
+                app.run()
+                post.assert_called_once()
+                self.assertIn(reply, [text.value for text in app.text])
+            with patch('integrations.httpx2.post', side_effect=httpx2.ConnectError('offline')):
+                with self.assertRaisesRegex(SuggestionError, 'Could not reach Unsloth'):
+                    generate_retention_actions(self.raw.head(1))
 
     def test_ui_saved_predictions_and_live_resume(self):
         app=self.app()

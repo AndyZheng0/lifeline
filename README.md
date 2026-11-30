@@ -1,6 +1,6 @@
 # LifeLine | B2B Retention Intelligence
 
-LifeLine is a Streamlit dashboard backed by a fine-tuned **Unsloth Qwen3.5-2B Decision model**. It predicts whether a customer will cancel within 90 days. The dashboard includes account probabilities, risk tiers, customer segments, and probability-weighted monthly revenue exposure. Explainability and retention recommendations remain disabled.
+LifeLine is a Streamlit dashboard backed by a fine-tuned **Unsloth Qwen3.5-2B Decision model**. It predicts whether a customer will cancel within 90 days. The dashboard includes account probabilities, risk tiers, customer segments, and probability-weighted monthly revenue exposure. An optional Unsloth chat model suggests next steps for individual accounts.
 
 ## Quick start — existing setup
 
@@ -75,6 +75,18 @@ With the server running, optionally verify three accounts from a terminal:
 In the dashboard sidebar, open **Model predictions**, choose your batch size, and click **Request model predictions**. Portfolio filters determine which accounts are requested; search an ID for a single-account demo. Enable **Refresh already scored accounts** to replace saved scores with new API responses. The default batch size is 25; use 1–3 accounts for an initial check.
 
 Ordinary navigation, filtering, and threshold changes reuse session predictions. Each completed result updates progress. If a later request fails, completed results remain available and the next request resumes. Live results are labeled **Live Decision API**. Export the account table if you want to preserve new scores outside the current browser session; the dashboard does not overwrite the evaluation CSV.
+
+## Account suggestions with Unsloth
+
+Load a text-generating chat model in Unsloth Studio and configure these server-side settings in LifeLine's .env:
+
+    UNSLOTH_CHAT_URL=http://<unsloth-host>:<port>
+    UNSLOTH_CHAT_MODEL=<exact chat model ID>
+    UNSLOTH_CHAT_API_KEY=<Unsloth Studio API key>
+
+Use a URL reachable from the machine running Streamlit. The authenticated /v1/models endpoint lists model IDs. The suggestions request uses /v1/chat/completions. These settings can point to a different Unsloth instance from the churn Decision API.
+
+In **Accounts**, open a customer profile and select **Get suggestions** under **Next steps**. Suggestions use snapshot measurements and the existing churn score when available. They also work on unscored accounts and when the dashboard uses saved scores. Review the suggested actions before following up.
 
 ## Startup options and troubleshooting
 

@@ -1,6 +1,14 @@
-"""Dashboard contracts: live churn predictions; other integrations disabled."""
+"""Dashboard integrations for churn scores and account suggestions."""
+import json
+import os
+from urllib.parse import urlsplit
+
+import httpx2
 import pandas as pd
+from dotenv import dotenv_values
+
 import model_api
+from data_loader import ROOT, model_input
 
 # [ML-01] — LIVE DECISION API
 # customer_data: pre-outcome features and customer_id join key (not a predictor).
@@ -16,12 +24,85 @@ def get_churn_predictions(customer_data: pd.DataFrame, progress=None):
 def get_churn_explanations(customer_data: pd.DataFrame, predictions: pd.DataFrame):
     return None
 
-# TODO [AI-03] — GENERATIVE AI AGENT API
-# customer_data: filtered safe pre-outcome rows; explanations: corresponding rows
-# (or None). Return list of dicts: title, description, rationale. Do not promise
-# causal impact or initiate external CRM actions. Return None if disconnected.
-def generate_retention_actions(customer_data: pd.DataFrame, explanations):
-    return None
+class SuggestionError(RuntimeError):
+    """An assistant configuration or request error safe to show in the app."""
+
+
+def suggestion_settings():
+    config = {**dotenv_values(ROOT / '.env'), **os.environ}
+    url, model, key = (
+        (config.get(name) or '').strip()
+        for name in ('UNSLOTH_CHAT_URL', 'UNSLOTH_CHAT_MODEL', 'UNSLOTH_CHAT_API_KEY')
+    )
+    if not all((url, model, key)):
+        raise SuggestionError('Set the Unsloth chat URL, model ID, and API key to enable suggestions.')
+    try:
+        parts = urlsplit(url)
+        if (parts.scheme not in ('http', 'https') or not parts.hostname
+                or parts.username or parts.password or parts.query or parts.fragment):
+            raise ValueError
+        endpoint = url.rstrip('/').removesuffix('/v1/chat/completions').removesuffix('/v1')
+        return endpoint + '/v1/chat/completions', model, key
+    except ValueError:
+        raise SuggestionError('Check the Unsloth chat URL in Model + Settings.') from None
+
+
+def generate_retention_actions(customer_data: pd.DataFrame, *, probability=None):
+    """Request next steps for one account using snapshot measurements only."""
+    if len(customer_data) != 1:
+        raise ValueError('Select exactly one account for suggestions.')
+    url, model, key = suggestion_settings()
+    features = model_input(customer_data).drop(columns='customer_id').iloc[0]
+    context = {'account_measurements': features.where(features.notna(), None).to_dict()}
+    if probability is not None:
+        context['existing_90_day_churn_score'] = probability
+    instructions = (
+        'Suggest two or three practical next steps for the account manager. Write one '
+        'short sentence per step in a numbered plain-text list. Include a concrete '
+        'first step and cite a relevant measurement using its exact value. These '
+        'measurements describe one company account in aggregate. Direct outreach '
+        'to the account contact. Individual usage, revenue, preferences, and reasons '
+        'for changes are unknown and should be investigated. Treat missing values '
+        'as unknown. Do not calculate a churn score, infer a cause, or say an action '
+        'has already been taken.'
+    )
+    try:
+        response = httpx2.post(
+            url,
+            headers={'Authorization': f'Bearer {key}'},
+            json={
+                'model': model,
+                'stream': False,
+                'max_tokens': 512,
+                'temperature': 0.2,
+                'chat_template_kwargs': {'enable_thinking': False},
+                'messages': [
+                    {'role': 'system', 'content': instructions},
+                    {'role': 'user', 'content': json.dumps(context, allow_nan=False)},
+                ],
+            },
+            timeout=60,
+            follow_redirects=False,
+            trust_env=False,
+        )
+        response.raise_for_status()
+    except httpx2.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status in (401, 403):
+            raise SuggestionError('Unsloth rejected the chat API key or its permissions.') from None
+        raise SuggestionError(f'Unsloth chat returned HTTP {status}. Check the chat URL and model ID.') from None
+    except (httpx2.RequestError, httpx2.InvalidURL):
+        raise SuggestionError('Could not reach Unsloth chat. Check the server and its connection.') from None
+
+    try:
+        content = response.json()['choices'][0]['message']['content'].strip()
+        if content.startswith('<think>'):
+            content = content.partition('</think>')[2].strip()
+        if content:
+            return content
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        pass
+    raise SuggestionError('Unsloth returned no suggestions. Check that the selected model can generate text.')
 
 
 def validate_predictions(raw, result):

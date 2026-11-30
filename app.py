@@ -49,7 +49,7 @@ nav=st.navigation([st.Page(home,title='Action Center',icon=':material/home:',def
 
 # Expire outputs before choosing which accounts still need predictions.
 if st.session_state.get('prediction_versions') != versions:
-    for key in ['predictions','explanations','prediction_time','model_status']:
+    for key in ['predictions','explanations','prediction_time','model_status','account_suggestions']:
         st.session_state.pop(key, None)
     st.session_state['prediction_versions']=versions
     if saved_path.exists():
@@ -81,7 +81,7 @@ with st.sidebar:
     with st.expander('Model predictions',expanded=True):
         threshold=st.slider('High-risk threshold',.10,.95,.50,.05,key='threshold')
         medium=st.slider('Medium-risk threshold',.05,round(threshold-.05,2),min(.25,round(threshold-.05,2)),.05,key=f'medium_{threshold}') if threshold>.10 else .05
-        st.caption('Thresholds apply only to model probabilities. Explainability and recommendations are disabled.')
+        st.caption('Thresholds apply only to model probabilities.')
         batch_size=st.number_input('Accounts per request',min_value=1,max_value=len(raw),value=25,step=1,key='prediction_batch_size')
         existing=st.session_state.get('predictions')
         completed_ids=set(existing.customer_id) if existing is not None else set()

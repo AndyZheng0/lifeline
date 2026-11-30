@@ -4,6 +4,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from analytics import segments, signal_summary, money
 from data_loader import TARGET
+from integrations import SuggestionError, generate_retention_actions, suggestion_settings
 from theme import VIOLET, RED, AMBER, GREEN, CYAN, MUTED, chart, kpis, action, space
 
 LABELS={'industry':'Industry','plan_type':'Plan','billing_cycle':'Billing cycle','company_size':'Employees','monthly_plan_cost':'Monthly revenue','usage_change_90d_pct':'Usage change (90d)','support_tickets_90d':'Support tickets (90d)','unresolved_tickets':'Open tickets','customer_id':'Customer ID','dataset_split':'Dataset split','churn_probability':'Churn probability','expected_mrr_exposure':'Expected MRR exposure','risk_tier':'Risk level','prediction_source':'Prediction source','observed_signals':'Observed signals','manual_action':'Suggested manual action','avg_monthly_usage_hours':'Monthly usage hours','monthly_active_users':'Active users','days_since_last_activity':'Days since last activity','core_feature_adoption_pct':'Core feature adoption','avg_resolution_hours':'Resolution hours','satisfactory_resolution_pct':'Satisfactory resolutions','late_payments_6mo':'Late payments (6mo)','recent_price_increase_pct':'Price increase (6mo)','billing_disputes_6mo':'Billing disputes (6mo)','subscription_start_date':'Subscription start','tenure_days':'Tenure days'}
@@ -29,8 +30,29 @@ def save_action(scope,title):
     records.setdefault(key,'Not started')
     st.toast('Added to action plan')
 
-def recommendations(d,scope,actions,explanations,key):
-    st.info('Retention recommendations are disabled. Churn predictions only.')
+def account_suggestions(account, key):
+    try:
+        url, model, _ = suggestion_settings()
+    except SuggestionError:
+        st.caption('Connect Unsloth chat in Model + Settings to get suggestions.')
+        return
+
+    row = account.iloc[0]
+    score = row.get('churn_probability')
+    probability = float(score) if pd.notna(score) else None
+    cache_key = (row.customer_id, probability, url, model)
+    suggestions = st.session_state.setdefault('account_suggestions', {})
+    if st.button('Get suggestions' if cache_key not in suggestions else 'Get new suggestions',
+                 key=f'{key}_suggestions'):
+        try:
+            with st.spinner('Getting retention suggestions…'):
+                suggestions[cache_key] = generate_retention_actions(account, probability=probability)
+        except SuggestionError as exc:
+            st.warning(str(exc))
+
+    if cache_key in suggestions:
+        st.text(suggestions[cache_key])
+        st.caption('AI suggestions for manual review')
 
 
 def segment_card(s,base,explanations,key):
@@ -65,8 +87,8 @@ def segment_card(s,base,explanations,key):
                 st.write(f"• {r['Signal']} · {r['Share (%)']:.1f}% of segment")
             st.caption('Observed characteristics, not model explanations.')
     with right:
-        st.subheader('Suggested retention actions')
-        recommendations(d,s['name'],s['actions'],explanations,key)
+        st.subheader('Account suggestions')
+        st.caption('Open an account profile to get suggested next steps.')
 
 def carousel(d,base,explanations,key='home'):
     items=[s for s in segments(d) if not s['data'].empty]
@@ -195,9 +217,7 @@ def profile(d,explanations,key):
             else: st.caption('Model explainability is disabled.')
         with b:
             st.markdown('**Next steps**')
-            matches=[s for s in segments(d) if not s['data'].empty]
-            actions=[s['actions'][0] for s in matches][:3] or [('Routine customer check-in','Confirm current goals and product fit.','No operational review rule was triggered.')]
-            recommendations(d,r.customer_id,actions,explanations,key)
+            account_suggestions(d, key)
             with st.expander('Recorded 90-day outcome (historical label)'):
                 st.write('Churned' if r[TARGET]==1 else 'Did not churn in the observation window')
                 if r[TARGET]==1: st.write('Recorded end date: '+str(r.actual_subscription_end_date));st.write('Recorded reason: '+(str(r.churn_reason) if pd.notna(r.churn_reason) else 'Not recorded'))
@@ -207,7 +227,7 @@ def action_tracker(key):
     st.subheader('Action plan');st.caption('Session-only tracker. Actions do not schedule meetings, send messages or update an external CRM.')
     # TODO [CRM-04]: replace session state with persistent CRM/database storage.
     plans=st.session_state.setdefault('action_plan',{})
-    if not plans: st.info('Retention recommendations are disabled; no actions have been generated.');return
+    if not plans: st.info('No actions in this session.');return
     for i,((scope,title),status) in enumerate(list(plans.items())):
         a,b,c=st.columns([3,2,1],vertical_alignment='center')
         with a: st.write(f'**{title}**');st.caption(scope)
