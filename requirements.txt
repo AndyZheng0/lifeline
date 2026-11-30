@@ -1,5 +1,17 @@
-streamlit>=1.42,<2
+# Dashboard, Decision API client, and offline regression tests.
+# Keep the SDK pinned to the version verified with the trained Decision model.
 pandas>=2.1,<3
-openpyxl>=3.1,<4
+numpy>=1.24,<3
 plotly>=5.20,<7
+streamlit>=1.49,<2
 python-dotenv>=1,<2
+typesafe-sdk==0.7.6
+httpx2==2.16.2
+
+# Existing model_eval.py metrics and archived workbook compatibility.
+scikit-learn>=1.3,<2
+openpyxl>=3.1,<4
+
+# Unsloth Studio runs in its own environment. Install it separately using
+# https://unsloth.ai/docs/new/studio/install (see README.md).
+# Do not install/upgrade the model runtime into the working dashboard environment.

@@ -1,4 +1,28 @@
+# Local environments and Python tooling
 .venv/
+venv/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Credentials and machine-specific configuration
+.env
+.env.*
+!.env.example
 .streamlit/secrets.toml
-/.env
+
+# OS/editor files and runtime output
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+logs/
+dist/
+
+# Trained model is transferred separately; keep setup documentation in Git.
+/models/*
+!/models/README.md
+!/models/manifest.json

@@ -1,0 +1,74 @@
+{
+  "model_directory": "unsloth_Qwen3.5-2B__project-qwen3.5-customer-churn-new_1796002959",
+  "base_model": "unsloth/Qwen3.5-2B",
+  "files": [
+    {
+      "path": "LICENSE",
+      "bytes": 11544
+    },
+    {
+      "path": "added_tokens.json",
+      "bytes": 904
+    },
+    {
+      "path": "chat_template.jinja",
+      "bytes": 7991
+    },
+    {
+      "path": "config.json",
+      "bytes": 2551
+    },
+    {
+      "path": "joint_head.safetensors",
+      "bytes": 60957463
+    },
+    {
+      "path": "joint_head_config.json",
+      "bytes": 116
+    },
+    {
+      "path": "merges.txt",
+      "bytes": 3353273
+    },
+    {
+      "path": "model.safetensors-00001-of-00001.safetensors",
+      "bytes": 4548221953
+    },
+    {
+      "path": "model.safetensors.index.json",
+      "bytes": 64460
+    },
+    {
+      "path": "preprocessor_config.json",
+      "bytes": 781
+    },
+    {
+      "path": "processor_config.json",
+      "bytes": 1300
+    },
+    {
+      "path": "special_tokens_map.json",
+      "bytes": 876
+    },
+    {
+      "path": "tokenizer.json",
+      "bytes": 19989343
+    },
+    {
+      "path": "tokenizer_config.json",
+      "bytes": 15713
+    },
+    {
+      "path": "unsloth_decision_config.json",
+      "bytes": 791
+    },
+    {
+      "path": "video_preprocessor_config.json",
+      "bytes": 817
+    },
+    {
+      "path": "vocab.json",
+      "bytes": 5234494
+    }
+  ]
+}
