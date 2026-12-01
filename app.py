@@ -32,9 +32,7 @@ with st.sidebar:
 # Define callbacks now; navigation runs after shared data and filters are prepared.
 def home():
     st.title('Action Center');st.caption('Focus on the customers and actions that matter most.')
-    st.html(f'<div class="ll-banner"><span style="color:#43CFA0">● &nbsp; All three data splits loaded</span><span style="color:#C6B3FF">◆ &nbsp; ML predictions: {str(len(p)) + " accounts scored" if scored else "not requested"}</span><span>Snapshot · 31 Dec 2025</span></div>')
     a,b=st.columns([3,1],vertical_alignment='center')
-    with a: st.caption('Analysis period: 31 Dec 2025 snapshot → Jan 1–Mar 31, 2026 outcome window. No historical time series available.')
     with b: st.download_button('Export selection',filtered.to_csv(index=False),'lifeline_selection.csv','text/csv',use_container_width=True)
     metric_cards(filtered,base,threshold);space();carousel(filtered,base,explanations);space();insights(filtered,explanations,'home');space()
     with st.container(border=True): account_table(filtered,explanations,'home_accounts')
