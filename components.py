@@ -24,12 +24,6 @@ def metric_cards(d,base,threshold):
     kpis([('♟','Total customer accounts',f'{len(d):,}',f'{len(d)/len(base):.1%} of all {len(base):,} accounts'),('◇','Accounts at risk',risk,risk_note),('$','Expected revenue at risk',exposure,revenue_note),('↗','Predicted 90-day churn' if scored else 'Observed 90-day churn',churn,churn_note)])
     st.caption(f'Prediction baseline uses scored accounts across the portfolio; observed baseline uses all {len(base):,} accounts. MRR = monthly recurring revenue; exposure is a monthly revenue amount, not total loss over 90 days.')
 
-def save_action(scope,title):
-    records=st.session_state.setdefault('action_plan',{})
-    key=(scope,title)
-    records.setdefault(key,'Not started')
-    st.toast('Added to action plan')
-
 def account_suggestions(account, key):
     try:
         url, model, _ = suggestion_settings()
@@ -90,7 +84,7 @@ def segment_card(s,base,explanations,key):
             st.caption('Observed characteristics, not model explanations.')
     with right:
         st.subheader('Suggested retention actions')
-        st.caption('Recommended actions based on segment characteristics.')
+        st.caption('Rule-based recommendations based on segment characteristics.')
 
         for title, desc, why in s['actions']:
             action(title, desc, why)
@@ -220,16 +214,3 @@ def profile(d,explanations,key):
                 st.write('Churned' if r[TARGET]==1 else 'Did not churn in the observation window')
                 if r[TARGET]==1: st.write('Recorded end date: '+str(r.actual_subscription_end_date));st.write('Recorded reason: '+(str(r.churn_reason) if pd.notna(r.churn_reason) else 'Not recorded'))
                 st.caption('Post-snapshot information, never used as a predictive input or as an account recommendation.')
-
-def action_tracker(key):
-    st.subheader('Action plan');st.caption('Session-only tracker. Actions do not schedule meetings, send messages or update an external CRM.')
-    # TODO [CRM-04]: replace session state with persistent CRM/database storage.
-    plans=st.session_state.setdefault('action_plan',{})
-    if not plans: st.info('No actions in this session.');return
-    for i,((scope,title),status) in enumerate(list(plans.items())):
-        a,b,c=st.columns([3,2,1],vertical_alignment='center')
-        with a: st.write(f'**{title}**');st.caption(scope)
-        with b: plans[(scope,title)]=st.selectbox('Status',['Not started','In progress','Completed','Dismissed'],index=['Not started','In progress','Completed','Dismissed'].index(status),key=f'{key}_{scope}_{title}_status',label_visibility='collapsed')
-        with c:
-            if st.button('Remove',key=f'{key}_{scope}_{title}_remove'): del plans[(scope,title)];st.rerun()
-    st.download_button('Export action plan',pd.DataFrame([{'Scope':s,'Action':t,'Status':v} for (s,t),v in plans.items()]).to_csv(index=False),'lifeline_action_plan.csv','text/csv',key=f'{key}_export')
