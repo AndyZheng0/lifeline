@@ -7,7 +7,7 @@ from analytics import enrich
 from integrations import get_churn_predictions,validate_predictions,load_saved_predictions
 from model_api import PredictionError
 from theme import apply,space
-from components import metric_cards,carousel,insights,account_table,action_tracker
+from components import metric_cards,carousel,insights,account_table
 from pages import customer_segments,predictive_insights,accounts,model_settings
 
 st.set_page_config(page_title='LifeLine | Retention Intelligence',page_icon='💜',layout='wide',initial_sidebar_state='expanded')
@@ -36,7 +36,6 @@ def home():
     with b: st.download_button('Export selection',filtered.to_csv(index=False),'lifeline_selection.csv','text/csv',use_container_width=True)
     metric_cards(filtered,base,threshold);space();carousel(filtered,base,explanations);space();insights(filtered,explanations,'home');space()
     with st.container(border=True): account_table(filtered,explanations,'home_accounts')
-    space();action_tracker('home_tracker')
 
 def segments_page(): customer_segments.render(filtered,base,explanations)
 def insights_page(): predictive_insights.render(filtered,base,explanations)
