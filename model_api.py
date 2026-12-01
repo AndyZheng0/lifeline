@@ -2,6 +2,7 @@
 import math
 import os
 from pathlib import Path
+from time import sleep
 
 import pandas as pd
 from dotenv import dotenv_values
@@ -56,7 +57,7 @@ def get_churn_predictions(customer_data: pd.DataFrame, progress=None):
         },
     )}
     try:
-        # No hidden retry loop: the UI retains completed rows and can resume.
+        # Handle checkpoint warm-up here. Other failures leave completed rows available to resume.
         with TypeSafeClient(base_url=base_url, api_key=api_key, timeout=timeout,
                             retry=RetryPolicy(max_retries=0)) as client:
             for _, row in safe.iterrows():
@@ -64,7 +65,15 @@ def get_churn_predictions(customer_data: pd.DataFrame, progress=None):
                     f"{key}: {value if pd.notna(value) else 'Unknown'}"
                     for key, value in row.drop('customer_id').items()
                 )
-                response = client.system_one(state=state, questions=questions)
+                try:
+                    response = client.system_one(state=state, questions=questions)
+                except TypeSafeAPIError as exc:
+                    detail = exc.body.get('detail') if isinstance(exc.body, dict) else None
+                    if (exc.status != 503 or not isinstance(detail, dict)
+                            or detail.get('error_type') != 'model_loading'):
+                        raise
+                    sleep(5)  # Unsloth's Retry-After interval while loading a checkpoint.
+                    response = client.system_one(state=state, questions=questions)
                 try:
                     probability = float(response.choices['churn'].probabilities['1'])
                     if not math.isfinite(probability) or not 0 <= probability <= 1:

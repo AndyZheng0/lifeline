@@ -131,6 +131,20 @@ class DashboardTests(unittest.TestCase):
             with self.assertRaisesRegex(PredictionError,'API key'):
                 get_churn_predictions(self.raw.head(1))
 
+    def test_decision_model_warmup_retries_once(self):
+        def loading_then_ready(_request):
+            if len(self.requests) == 1:
+                return httpx2.Response(503, json={'detail': {'error_type': 'model_loading'}})
+            return httpx2.Response(200, json=response())
+
+        with self.client_patch(loading_then_ready), patch('model_api.sleep') as sleep:
+            result = get_churn_predictions(self.raw.head(1))
+
+        self.assertEqual(result.churn_probability.tolist(), [.72])
+        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(self.requests[0].content, self.requests[1].content)
+        sleep.assert_called_once_with(5)
+
     def test_saved_predictions_match_current_inputs(self):
         saved=load_saved_predictions(self.raw,ROOT/'data/lifeline_predictions.csv')
         self.assertEqual(len(saved),1500)
