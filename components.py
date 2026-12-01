@@ -89,8 +89,11 @@ def segment_card(s,base,explanations,key):
                 st.write(f"• {r['Signal']} · {r['Share (%)']:.1f}% of segment")
             st.caption('Observed characteristics, not model explanations.')
     with right:
-        st.subheader('Account suggestions')
-        st.caption('Open an account profile to get suggested next steps.')
+        st.subheader('Suggested retention actions')
+        st.caption('Recommended actions based on segment characteristics.')
+
+        for title, desc, why in s['actions']:
+            action(title, desc, why)
 
 def carousel(d,base,explanations,key='home'):
     items=[s for s in segments(d) if not s['data'].empty]
@@ -178,14 +181,7 @@ def account_table(d,explanations,key='accounts',full=False):
             e=explanations[explanations.contribution>0].sort_values('contribution',ascending=False).drop_duplicates('customer_id').set_index('customer_id').feature
             d=d.assign(top_model_driver=d.customer_id.map(e).map(lambda f:LABELS.get(f,f) if pd.notna(f) else 'Not returned'));cols.append('top_model_driver')
     if full: cols+=['company_size','billing_cycle','dataset_split','observed_signals']
-    plans=st.session_state.setdefault('action_plan',{})
-    statuses={}
-    ids=set(d.customer_id)
-    for (scope,title),status in plans.items():
-        if scope in ids: statuses.setdefault(scope,set()).add(status)
-    d=d.assign(action_status=d.customer_id.map(lambda x:', '.join(sorted(statuses.get(x,{'Not started'})))))
-    cols+=['action_status']
-    labels={**LABELS,'action_status':'Action status','top_model_driver':'Top model driver'}
+    labels={**LABELS,'top_model_driver':'Top model driver'}
     result=d[cols].rename(columns=labels)
     # The table remains sortable and scrollable without stretching the page.
     config={'Monthly revenue':st.column_config.NumberColumn(format='$%.2f'),'Usage change (90d)':st.column_config.NumberColumn(format='%.1f%%'),'Churn probability':st.column_config.ProgressColumn(min_value=0,max_value=1,format='percent'),'Expected MRR exposure':st.column_config.NumberColumn(format='$%.2f')}
