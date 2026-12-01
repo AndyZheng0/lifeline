@@ -15,6 +15,54 @@ SIGNALS = [
  ('Declining usage',lambda d:d.usage_change_90d_pct<=-20),('Low feature adoption',lambda d:d.core_feature_adoption_pct<40),('Low support satisfaction',lambda d:d.satisfactory_resolution_pct<60),('Unresolved tickets',lambda d:d.unresolved_tickets>=2),('Slow ticket resolution',lambda d:d.avg_resolution_hours>48),('Recent price increase',lambda d:d.recent_price_increase_pct>=10),('Billing disputes',lambda d:d.billing_disputes_6mo>=1),('Late payments',lambda d:d.late_payments_6mo>=2),('Inactivity',lambda d:d.days_since_last_activity>=14)]
 
 
+
+# Give each recommendation a verified measurement and a distinct kind of follow-up.
+RETENTION_ACTIONS = [
+    ('support', 'Unresolved tickets', 'unresolved_tickets', '{:g} support tickets are open.',
+     'Review the open issues with Support, assign an owner, and agree on a follow-up date.'),
+    ('billing', 'Billing disputes', 'billing_disputes_6mo', 'Billing disputes in the last six months: {:g}.',
+     'Review the disputed charges with Billing and confirm what needs correcting.'),
+    ('support', 'Low support satisfaction', 'satisfactory_resolution_pct',
+     '{:.1f}% of rated support resolutions were satisfactory.',
+     'Review recent rated cases with Support and identify one service improvement.'),
+    ('support', 'Slow ticket resolution', 'avg_resolution_hours',
+     'Average ticket resolution took {:.1f} hours.',
+     'Review the ticket handoffs with Support and identify where cases are waiting.'),
+    ('usage', 'Declining usage', 'usage_change_90d_pct', 'Usage fell {:.1f}% over 90 days.',
+     'Ask the account contact which workflows changed and agree on one usage goal.'),
+    ('usage', 'Inactivity', 'days_since_last_activity', 'Days since the last activity: {:g}.',
+     'Offer the account contact a guided restart of one workflow their team still needs.'),
+    ('adoption', 'Low feature adoption', 'core_feature_adoption_pct', 'Core feature adoption is {:.1f}%.',
+     'Pick one underused feature that fits the account’s goals and offer a short walkthrough.'),
+    ('billing', 'Late payments', 'late_payments_6mo', 'Late payments in the last six months: {:g}.',
+     'Have Billing verify the invoice contact, due dates, and payment process.'),
+    ('pricing', 'Recent price increase', 'recent_price_increase_pct',
+     'The price increased {:.1f}% in the last six months.',
+     'Review the plan and value with the account contact and check whether the plan still fits.'),
+]
+
+
+def retention_candidates(account):
+    """Build next steps backed by the same measurements as the dashboard signals."""
+    row = account.iloc[0]
+    signals = dict(SIGNALS)
+    choices = {}
+    for topic, signal, field, evidence, action in RETENTION_ACTIONS:
+        if topic not in choices and signals[signal](account).fillna(False).iloc[0]:
+            value = abs(row[field]) if field == 'usage_change_90d_pct' else row[field]
+            choices[topic] = f'{evidence.format(value)} {action}'
+
+    usage = row.usage_change_90d_pct
+    if 'usage' not in choices and pd.notna(usage) and usage < 0:
+        choices['usage'] = (f'Usage fell {-usage:.1f}% over 90 days. '
+                            'Check which workflows contributed to the decline before choosing an adoption action.')
+    if len(choices) < 2:
+        choices['check_in'] = 'Confirm the account’s current goals and schedule a follow-up to review progress.'
+    if len(choices) < 2:
+        choices['review'] = 'Review the next usage and support snapshot for changes that need follow-up.'
+    return choices
+
+
 def enrich(df, predictions=None, threshold=.5, medium=.25):
     d=df.copy()
     d['observed_churn_mrr']=d.monthly_plan_cost*d[TARGET]

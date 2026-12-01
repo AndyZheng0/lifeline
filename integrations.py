@@ -8,6 +8,7 @@ import pandas as pd
 from dotenv import dotenv_values
 
 import model_api
+from analytics import retention_candidates
 from data_loader import ROOT, model_input
 
 # [ML-01] — LIVE DECISION API
@@ -53,18 +54,20 @@ def generate_retention_actions(customer_data: pd.DataFrame, *, probability=None)
         raise ValueError('Select exactly one account for suggestions.')
     url, model, key = suggestion_settings()
     features = model_input(customer_data).drop(columns='customer_id').iloc[0]
-    context = {'account_measurements': features.where(features.notna(), None).to_dict()}
+    candidates = retention_candidates(customer_data)
+    count = min(3, len(candidates))
+    context = {
+        'account_measurements': features.dropna().to_dict(),
+        'available_next_steps': candidates,
+    }
     if probability is not None:
         context['existing_90_day_churn_score'] = probability
     instructions = (
-        'Suggest two or three practical next steps for the account manager. Write one '
-        'short sentence per step in a numbered plain-text list. Include a concrete '
-        'first step and cite a relevant measurement using its exact value. These '
-        'measurements describe one company account in aggregate. Direct outreach '
-        'to the account contact. Individual usage, revenue, preferences, and reasons '
-        'for changes are unknown and should be investigated. Treat missing values '
-        'as unknown. Do not calculate a churn score, infer a cause, or say an action '
-        'has already been taken.'
+        f'Rank the {count} most useful supplied next steps for this account. '
+        'Prioritize an active issue that has a clear owner and can be acted on now. '
+        f'Return exactly {count} distinct option IDs from available_next_steps in order. '
+        'Use a JSON array of objects with an option_id field. Use only the supplied IDs. '
+        'The dashboard will display the provided wording for each option.'
     )
     try:
         response = httpx2.post(
@@ -73,7 +76,7 @@ def generate_retention_actions(customer_data: pd.DataFrame, *, probability=None)
             json={
                 'model': model,
                 'stream': False,
-                'max_tokens': 512,
+                'max_tokens': 128,
                 'temperature': 0.2,
                 'chat_template_kwargs': {'enable_thinking': False},
                 'messages': [
@@ -94,15 +97,24 @@ def generate_retention_actions(customer_data: pd.DataFrame, *, probability=None)
     except (httpx2.RequestError, httpx2.InvalidURL):
         raise SuggestionError('Could not reach Unsloth chat. Check the server and its connection.') from None
 
+    # Render vetted wording even when the model returns an invalid ranking.
+    picked = []
     try:
         content = response.json()['choices'][0]['message']['content'].strip()
         if content.startswith('<think>'):
             content = content.partition('</think>')[2].strip()
-        if content:
-            return content
+        if content.startswith('""" + chr(96)*3 + """') and content.endswith('""" + chr(96)*3 + """'):
+            content = content.partition('\n')[2][:-3].strip()
+        picked = json.loads(content)
+        if isinstance(picked, list):
+            picked = [option.get('option_id') if isinstance(option, dict) else option for option in picked]
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         pass
-    raise SuggestionError('Unsloth returned no suggestions. Check that the selected model can generate text.')
+    ranked = (isinstance(picked, list) and len(picked) == count
+              and all(isinstance(topic, str) and topic in candidates for topic in picked)
+              and len(set(picked)) == count)
+    chosen = picked if ranked else list(candidates)[:count]
+    return [candidates[topic] for topic in chosen], ranked
 
 
 def validate_predictions(raw, result):

@@ -51,8 +51,10 @@ def account_suggestions(account, key):
             st.warning(str(exc))
 
     if cache_key in suggestions:
-        st.text(suggestions[cache_key])
-        st.caption('AI suggestions for manual review')
+        steps, ranked = suggestions[cache_key]
+        st.markdown('\n'.join(f'{index}. {step}' for index, step in enumerate(steps, 1)))
+        st.caption('AI-prioritized suggestions for manual review' if ranked
+                   else 'Suggestions from account measurements for manual review')
 
 
 def segment_card(s,base,explanations,key):

@@ -166,29 +166,49 @@ class DashboardTests(unittest.TestCase):
         }
         with patch.dict(os.environ, config):
             app = self.app()
-            customer = self.raw.loc[self.raw.dataset_split == 'Test', 'customer_id'].iloc[0]
+            customer = 'B2B_06631'
             app.text_input(key='global_search').set_value(customer).run()
             next(s for s in app.selectbox if s.label == 'Open customer profile').select(customer).run()
-            reply = '1. Confirm the reason for the usage decline before planning training.'
+            ranked_ids = '[{"option_id":"usage"},{"option_id":"check_in"}]'
             with patch('integrations.httpx2.post') as post:
-                post.return_value.json.return_value = {'choices': [{'message': {'content': reply}}]}
+                post.return_value.json.return_value = {'choices': [{'message': {'content': ranked_ids}}]}
                 self.button(app, 'Get suggestions').click().run()
                 self.assert_clean(app)
-                self.assertIn(reply, [text.value for text in app.text])
+                self.assertTrue(any('Usage fell 11.7% over 90 days.' in text.value for text in app.markdown))
+                self.assertIn('AI-prioritized suggestions for manual review', [c.value for c in app.caption])
                 args, kwargs = post.call_args
                 self.assertEqual(args[0], 'http://127.0.0.1:9999/v1/chat/completions')
                 self.assertEqual(kwargs['headers']['Authorization'], 'Bearer test-key')
                 self.assertEqual(kwargs['json']['model'], 'fixture-chat-model')
                 context = json.loads(kwargs['json']['messages'][1]['content'])
-                self.assertEqual(set(context['account_measurements']), set(FEATURES))
+                row = self.raw.loc[self.raw.customer_id.eq(customer), FEATURES].iloc[0]
+                self.assertEqual(context['account_measurements'], row.dropna().to_dict())
+                self.assertEqual(set(context['available_next_steps']), {'usage', 'check_in'})
                 self.assertEqual(context['existing_90_day_churn_score'],
                                  app.session_state['predictions'].set_index('customer_id').loc[customer, 'churn_probability'])
                 app.run()
                 post.assert_called_once()
-                self.assertIn(reply, [text.value for text in app.text])
+                self.assertTrue(any('Usage fell 11.7% over 90 days.' in text.value for text in app.markdown))
             with patch('integrations.httpx2.post', side_effect=httpx2.ConnectError('offline')):
                 with self.assertRaisesRegex(SuggestionError, 'Could not reach Unsloth'):
                     generate_retention_actions(self.raw.head(1))
+
+    def test_suggestions_cover_open_tickets_and_usage_even_with_invalid_ranking(self):
+        config = {'UNSLOTH_CHAT_URL': 'http://127.0.0.1:9999',
+                  'UNSLOTH_CHAT_MODEL': 'fixture-chat-model',
+                  'UNSLOTH_CHAT_API_KEY': 'test-key'}
+        row = self.raw.loc[self.raw.customer_id.eq('B2B_07792')]
+        with patch.dict(os.environ, config), patch('integrations.httpx2.post') as post:
+            post.return_value.json.return_value = {'choices': [{'message': {'content': '["support", "support"]'}}]}
+            steps, ranked = generate_retention_actions(row)
+
+        self.assertFalse(ranked)
+        self.assertEqual(len(steps), 2)
+        self.assertIn('2 support tickets are open.', steps[0])
+        self.assertIn('Usage fell 38.3% over 90 days.', steps[1])
+        context = json.loads(post.call_args.kwargs['json']['messages'][1]['content'])
+        self.assertNotIn('existing_90_day_churn_score', context)
+        self.assertNotIn('customer_id', context['account_measurements'])
 
     def test_ui_saved_predictions_and_live_resume(self):
         app=self.app()

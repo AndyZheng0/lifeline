@@ -96,7 +96,7 @@ Load a text-generating chat model in Unsloth Studio and configure these server-s
 
 Use a URL reachable from the machine running Streamlit. The authenticated /v1/models endpoint lists model IDs. The suggestions request uses /v1/chat/completions. These settings can point to a different Unsloth instance from the churn Decision API.
 
-In **Accounts**, open a customer profile and select **Get suggestions** under **Next steps**. Suggestions use snapshot measurements and the existing churn score when available. They also work on unscored accounts and when the dashboard uses saved scores. Review the suggested actions before following up.
+In **Accounts**, open a customer profile and select **Get suggestions** under **Next steps**. LifeLine builds distinct steps from the account’s observed measurements. Unsloth prioritizes those steps using the available measurements and the existing churn score, when present. If Unsloth returns an invalid ranking, LifeLine shows the verified steps in their default order. Suggestions also work on unscored accounts and when the dashboard uses saved scores. Review the steps before following up.
 
 ## Startup options and troubleshooting
 
