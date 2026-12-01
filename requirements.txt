@@ -7,6 +7,8 @@ streamlit>=1.49,<2
 python-dotenv>=1,<2
 typesafe-sdk==0.7.6
 httpx2==2.16.2
+# First-run model download (separate from the Unsloth inference runtime).
+huggingface-hub>=0.34,<3
 
 # Existing model_eval.py metrics and archived workbook compatibility.
 scikit-learn>=1.3,<2

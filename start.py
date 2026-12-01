@@ -1,7 +1,6 @@
-"""Start the existing model launcher and dashboard without changing either."""
+"""Download missing files and start the local Decision model and dashboard."""
 import argparse
 import importlib.util
-import json
 import os
 from pathlib import Path
 import shutil
@@ -12,9 +11,11 @@ import sys
 import time
 from urllib.parse import urlparse
 
+from model_download import ensure_model, missing_model_files
+
 ROOT = Path(__file__).resolve().parent
-MODEL_NAME = 'unsloth_Qwen3.5-2B__project-qwen3.5-customer-churn-new_1796002959'
-MODEL_DIR = ROOT / 'models' / MODEL_NAME
+MODEL_HOST = '127.0.0.1'
+DEFAULT_MODEL_PORT = 8888
 
 
 def port_open(host, port):
@@ -25,6 +26,18 @@ def port_open(host, port):
         return False
 
 
+def choose_model_port(preferred_port, dashboard_port):
+    if preferred_port != dashboard_port and not port_open(MODEL_HOST, preferred_port):
+        return preferred_port
+
+    while True:
+        with socket.socket() as candidate:
+            candidate.bind((MODEL_HOST, 0))
+            port = candidate.getsockname()[1]
+        if port != dashboard_port:
+            return port
+
+
 def preflight(dashboard_only=False):
     missing = [name for name in ['streamlit', 'pandas', 'numpy', 'plotly', 'dotenv', 'typesafe_sdk']
                if importlib.util.find_spec(name) is None]
@@ -33,7 +46,7 @@ def preflight(dashboard_only=False):
                            '. Run python -m pip install -r requirements.txt in your .venv.')
     from dotenv import dotenv_values
     env = {**os.environ}
-    # Make the standard Studio CLI location visible to the unchanged launcher.
+    # Make the standard Studio CLI location visible to the model launcher.
     env['PATH'] = os.pathsep.join([str(Path(sys.executable).parent),
                                  str(Path.home()/'.local/bin'), env.get('PATH', '')])
     config = {**dotenv_values(ROOT/'.env'), **env}
@@ -45,19 +58,19 @@ def preflight(dashboard_only=False):
     key = config.get('UNSLOTH_API_KEY') or config.get('unsloth_key')
     if not key or not key.strip():
         raise RuntimeError('Copy .env.example to .env and set your own Unsloth API key.')
-    address = urlparse(config.get('UNSLOTH_BASE_URL') or 'http://127.0.0.1:8888')
-    if address.scheme != 'http' or address.hostname not in ('localhost', '127.0.0.1') or address.port != 8888:
-        raise RuntimeError('The existing model launcher serves http://127.0.0.1:8888. '
-                           'Use that UNSLOTH_BASE_URL or use --dashboard-only for another server.')
+    address = urlparse((config.get('UNSLOTH_BASE_URL') or '').strip() or
+                       f'http://{MODEL_HOST}:{DEFAULT_MODEL_PORT}')
+    if (address.scheme != 'http' or address.hostname not in ('localhost', MODEL_HOST)
+            or address.port in (None, 0)):
+        raise RuntimeError('Set UNSLOTH_BASE_URL to a local HTTP address with a port, '
+                           'or use --dashboard-only for another server.')
+    env['UNSLOTH_BASE_URL'] = f'http://{MODEL_HOST}:{address.port}'
     if not shutil.which('unsloth', path=env['PATH']):
         raise RuntimeError('Unsloth Studio CLI not found. Install Studio separately; see README.md.')
-    if not MODEL_DIR.is_dir():
-        raise RuntimeError(f'Missing model folder: {MODEL_DIR}. See models/README.md for the group transfer.')
-    manifest = json.loads((ROOT/'models/manifest.json').read_text())
-    for item in manifest['files']:
-        path = MODEL_DIR/item['path']
-        if not path.is_file() or path.stat().st_size != item['bytes']:
-            raise RuntimeError(f'Missing/incomplete model file: {item["path"]}. Copy the complete model folder.')
+    if missing_model_files():
+        if importlib.util.find_spec('huggingface_hub') is None:
+            raise RuntimeError('Install the download dependency with python -m pip install -r requirements.txt.')
+        print('Local model is missing or incomplete; normal startup will download it from Hugging Face.', flush=True)
     return env
 
 
@@ -107,8 +120,8 @@ def main(argv=None):
     parser.add_argument('--port', type=int, default=8501, help='Streamlit port (default: 8501).')
     parser.add_argument('--startup-timeout', type=int, default=600, help='Server startup limit in seconds.')
     args = parser.parse_args(argv)
-    if not 1 <= args.port <= 65535 or args.port == 8888 or args.startup_timeout <= 0:
-        parser.error('Choose a valid dashboard port other than 8888 and a positive startup timeout.')
+    if not 1 <= args.port <= 65535 or args.startup_timeout <= 0:
+        parser.error('Choose a valid dashboard port and a positive startup timeout.')
     model = dashboard = None
     try:
         env = preflight(args.dashboard_only)
@@ -119,13 +132,18 @@ def main(argv=None):
         if port_open('127.0.0.1', args.port):
             raise RuntimeError(f'Port {args.port} is already in use. Use the existing dashboard or choose --port.')
         if not args.dashboard_only:
-            if port_open('127.0.0.1', 8888):
-                print('Reusing the server on port 8888; it will remain running on exit.', flush=True)
-            else:
-                print('Starting the existing trained model. Server output follows.', flush=True)
-                model = launch(['-u', str(ROOT/'start_model.py')], env)
-                wait_for_port(model, '127.0.0.1', 8888, args.startup_timeout)
-            print('Port 8888 is listening. The first prediction may still require model warm-up.', flush=True)
+            preferred_port = urlparse(env.get('UNSLOTH_BASE_URL', '')).port or DEFAULT_MODEL_PORT
+            model_port = choose_model_port(preferred_port, args.port)
+            env['UNSLOTH_BASE_URL'] = f'http://{MODEL_HOST}:{model_port}'
+            if model_port != preferred_port:
+                print(f'Port {preferred_port} is unavailable for the model. Using {model_port}.', flush=True)
+            # Finish the download before measuring model server startup time.
+            ensure_model()
+            print(f'Starting the trained model on port {model_port}. Server output follows.', flush=True)
+            model = launch(['-u', str(ROOT/'start_model.py'), '--port', str(model_port)], env)
+            wait_for_port(model, MODEL_HOST, model_port, args.startup_timeout)
+            print(f'Port {model_port} is listening. The first prediction may still require model warm-up.',
+                  flush=True)
         dashboard = launch(['-m', 'streamlit', 'run', str(ROOT/'app.py'),
                             '--server.address', '127.0.0.1', '--server.port', str(args.port)], env)
         wait_for_port(dashboard, '127.0.0.1', args.port, args.startup_timeout)

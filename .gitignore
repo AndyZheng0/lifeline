@@ -22,7 +22,7 @@ Thumbs.db
 logs/
 dist/
 
-# Trained model is transferred separately; keep setup documentation in Git.
+# Trained model downloads from Hugging Face on first run; keep docs in Git.
 /models/*
 !/models/README.md
 !/models/manifest.json

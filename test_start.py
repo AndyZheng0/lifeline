@@ -7,10 +7,16 @@ import start
 
 
 class StartupTests(unittest.TestCase):
+    def setUp(self):
+        patcher=patch.object(start,'ensure_model')
+        self.download=patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_check_never_launches(self):
         with patch.object(start,'preflight',return_value={}), patch.object(start,'launch') as launch:
             self.assertEqual(start.main(['--check']),0)
             launch.assert_not_called()
+            self.download.assert_not_called()
 
     def test_dashboard_only_skips_model(self):
         dashboard=Mock(returncode=0)
@@ -22,22 +28,34 @@ class StartupTests(unittest.TestCase):
              patch.object(start,'stop') as stop:
             self.assertEqual(start.main(['--dashboard-only']),0)
             preflight.assert_called_once_with(True)
+            self.download.assert_not_called()
             self.assertEqual(launch.call_count,1)
             self.assertIn('streamlit',launch.call_args.args[0])
             stop.assert_any_call(dashboard)
             stop.assert_any_call(None)
 
-    def test_existing_model_is_reused_not_stopped(self):
-        dashboard=Mock(returncode=0)
-        dashboard.poll.return_value=0
-        with patch.object(start,'preflight',return_value={}), \
-             patch.object(start,'port_open',side_effect=[False,True]), \
-             patch.object(start,'wait_for_port'), \
-             patch.object(start,'launch',return_value=dashboard) as launch, \
-             patch.object(start,'stop') as stop:
-            self.assertEqual(start.main([]),0)
-            self.assertEqual(launch.call_count,1)
-            self.assertEqual(stop.call_args_list[1].args,(None,))
+    def test_occupied_model_port_launches_and_connects_to_a_free_port(self):
+        model = Mock()
+        dashboard = Mock(returncode=0)
+        dashboard.poll.return_value = 0
+        with patch.object(start, 'preflight', return_value={}), \
+             patch.object(start, 'port_open', side_effect=[False, True]), \
+             patch.object(start.socket, 'socket') as socket_factory, \
+             patch.object(start, 'wait_for_port') as wait, \
+             patch.object(start, 'launch', side_effect=[model, dashboard]) as launch, \
+             patch.object(start, 'stop') as stop:
+            candidate = socket_factory.return_value.__enter__.return_value
+            candidate.getsockname.return_value = ('127.0.0.1', 49317)
+            self.assertEqual(start.main([]), 0)
+            self.download.assert_called_once_with()
+            candidate.bind.assert_called_once_with(('127.0.0.1', 0))
+            model_args, model_env = launch.call_args_list[0].args
+            _, dashboard_env = launch.call_args_list[1].args
+            self.assertEqual(model_args[-2:], ['--port', '49317'])
+            self.assertEqual(model_env['UNSLOTH_BASE_URL'], 'http://127.0.0.1:49317')
+            self.assertEqual(dashboard_env['UNSLOTH_BASE_URL'], model_env['UNSLOTH_BASE_URL'])
+            self.assertEqual(wait.call_args_list[0].args[:3], (model, '127.0.0.1', 49317))
+            self.assertEqual([call.args[0] for call in stop.call_args_list], [dashboard, model])
 
     def test_occupied_dashboard_port_launches_nothing(self):
         with patch.object(start,'preflight',return_value={}), \
@@ -45,6 +63,7 @@ class StartupTests(unittest.TestCase):
              patch.object(start,'launch') as launch:
             self.assertEqual(start.main([]),1)
             launch.assert_not_called()
+            self.download.assert_not_called()
 
     def test_model_start_failure_cleans_up_owned_process(self):
         model=Mock()
@@ -56,6 +75,7 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(start.main([]),1)
             self.assertEqual(launch.call_count,1)
             stop.assert_any_call(model)
+            self.download.assert_called_once_with()
 
     def test_ctrl_c_cleans_up_both_owned_processes(self):
         model=Mock();dashboard=Mock()

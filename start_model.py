@@ -1,31 +1,28 @@
 
+import argparse
 import os
 import shutil
 import subprocess
 from pathlib import Path
 from dotenv import load_dotenv
+from model_download import ensure_model
 
-load_dotenv()
-
-ROOT = Path(__file__).resolve().parent
-
-MODEL_PATH = ROOT / "models" / (
-    "unsloth_Qwen3.5-2B__project-"
-    "qwen3.5-customer-churn-new_1796002959"
-)
+load_dotenv(Path(__file__).resolve().parent / '.env')
 
 HOST = "127.0.0.1"
-PORT = 8888
+parser = argparse.ArgumentParser(description='Start the local LifeLine Decision model.')
+parser.add_argument('--port', type=int, default=8888, help='Local Decision API port (default: 8888).')
+PORT = parser.parse_args().port
+if not 1 <= PORT <= 65535:
+    parser.error('Choose a port between 1 and 65535.')
 
-if not MODEL_PATH.is_dir():
-    raise FileNotFoundError(
-        f"Model not found: {MODEL_PATH}"
-    )
 
 unsloth = shutil.which("unsloth")
 
 if not unsloth:
     raise RuntimeError("Unsloth CLI not found in PATH.")
+
+MODEL_PATH = ensure_model()
 
 env = os.environ.copy()
 env["UNSLOTH_SYSTEMONE_MODEL"] = str(MODEL_PATH)
