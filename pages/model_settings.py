@@ -20,8 +20,8 @@ def render(base,scored,explanations,medium,threshold,status):
         st.subheader('Model integration');st.write('Model evaluation: **not supplied**. ROC AUC, precision, recall, F1 and calibration results will be populated only from validated model evaluation artifacts.')
         st.write(f'Proposed thresholds: Low < {medium:.0%}; Medium {medium:.0%}–below {threshold:.0%}; High ≥ {threshold:.0%}. These are adjustable demonstration thresholds, not validated operating points.')
         st.caption('Risk tiers apply only after real probabilities are returned. No current risk tier is inferred from observed outcomes.')
-        st.code('integrations.py\n  [ML-01] get_churn_predictions()\n  [XAI-02] get_churn_explanations()\n  [AI-03] generate_retention_actions()\ncomponents.py\n  [CRM-04] action_tracker()',language='text')
-        st.write('For live churn scores, set unsloth_key or UNSLOTH_API_KEY in the project .env file.')
+st.code('integrations.py\n  [ML-01] get_churn_predictions()\n  [XAI-02] get_churn_explanations()\n  [AI-03] generate_retention_actions()',language='text')
+st.write('For live churn scores, set unsloth_key or UNSLOTH_API_KEY in the project .env file.')
     with st.container(border=True):
         st.subheader('Account suggestions')
         try:
