@@ -10,7 +10,7 @@ From the repository folder:
 ./start.sh
 ```
 
-Alternatively: `.venv/bin/python start.py`. This starts the unchanged `start_model.py` launcher and the unchanged Streamlit dashboard. It uses `.venv` automatically, discovers the usual `~/.local/bin/unsloth` executable, and reuses a model server already listening on port 8888. Open [LifeLine](http://localhost:8501).
+Alternatively: `.venv/bin/python start.py`. This downloads missing model files from Hugging Face, then starts `start_model.py` and the Streamlit dashboard. A complete local model is reused without any download. It uses `.venv` automatically, discovers the usual `~/.local/bin/unsloth` executable, and reuses a model server already listening on port 8888. Open [LifeLine](http://localhost:8501).
 
 Keep this terminal open. **Ctrl+C** stops the processes started by this script; a pre-existing model server is left running. If a dashboard already occupies port 8501, use it or select another port with `./start.sh --port 8502`. The launcher checks that server ports open; this is not a model-inference readiness check. The first prediction may still need time to warm up.
 
@@ -44,7 +44,7 @@ This works without model weights, Unsloth Studio, or an API key. The repository 
 **Dashboard plus local model:**
 
 1. Install [Unsloth Studio using its official setup instructions](https://unsloth.ai/docs/new/studio/install) in its own environment. Ensure the `unsloth` CLI is available in `PATH` or `~/.local/bin`.
-2. Get the complete trained model folder from Andrew and place it under `models/` using the exact name in [models/README.md](models/README.md). The weights are distributed separately from Git; cloning alone does not download them. Preserve all model files, including the Decision head, tokenizer, and configuration files.
+2. The first normal startup automatically downloads [amaust/Qwen3.5-2b-customer-churn-decision](https://huggingface.co/amaust/Qwen3.5-2b-customer-churn-decision) into the existing model subfolder under this repository's `models/` directory. Allow roughly 4.3 GiB of disk space plus temporary download space. Existing complete models are reused. See [models/README.md](models/README.md) for the path and optional `HF_TOKEN` authentication.
 3. Set your own Unsloth Studio API key in `.env`:
 
    ```dotenv
@@ -60,7 +60,7 @@ This works without model weights, Unsloth Studio, or an API key. The repository 
    ./start.sh
    ```
 
-The existing model launcher requests the GPU device. Your machine needs a compatible Unsloth Decision inference runtime and sufficient memory for this model. The working Studio environment uses **Unsloth 2026.11.12, unsloth-zoo 2026.11.12, PyTorch 2.13.0, and Transformers 5.5.4**. These are a reference for matching the existing setup, not a platform-independent installation recipe. No model installation, training, upgrades, or downloads happen automatically in the startup script.
+The existing model launcher requests the GPU device. Your machine needs a compatible Unsloth Decision inference runtime and sufficient memory for this model. The working Studio environment uses **Unsloth 2026.11.12, unsloth-zoo 2026.11.12, PyTorch 2.13.0, and Transformers 5.5.4**. These are a reference for matching the existing setup, not a platform-independent installation recipe. Only missing/incomplete checkpoint files are downloaded automatically. The startup script does not install or upgrade Unsloth, retrain the model, or refresh a complete local checkpoint. The download finishes before the server-startup timeout begins.
 
 The dashboard adapter accepts `UNSLOTH_API_KEY` as an alternative to `unsloth_key`, with the uppercase key taking precedence. Use `unsloth_key` if you also run the unchanged `model_eval.py`, which expects that name. Never commit `.env` or share a personal key in Git. Environment variables override `.env`.
 
@@ -94,12 +94,13 @@ In **Accounts**, open a customer profile and select **Get suggestions** under **
 | --- | --- |
 | `./start.sh` | Start the model server and dashboard; reuse an existing model server. |
 | `./start.sh --dashboard-only` | Start only Streamlit; use saved results or an independently managed API. |
-| `./start.sh --check` | Check local dependencies, data, credentials, CLI, and model file sizes without starting services. |
+| `./start.sh --check` | Check local setup without downloads or services; report if startup needs to download the model. |
 | `./start.sh --dashboard-only --check` | Check the setup needed for saved-result viewing. |
 | `./start.sh --port 8502` | Use a different dashboard port. |
 | `./start.sh --startup-timeout 900` | Allow more time for server startup. |
 
-- **Missing model:** copy the complete trained folder described in `models/README.md`; do not substitute a base Qwen model.
+- **Missing/incomplete model:** run `./start.sh` to download or resume the exact trained checkpoint. `./start.sh --check` reports what is needed without downloading. For a download-only command, run `.venv/bin/python model_download.py`.
+- **Download access error:** verify the Hugging Face repository is accessible. For private/gated access, set `HF_TOKEN` in `.env` or log in using the Hugging Face CLI. Retry startup to resume; no model server starts until required files pass validation.
 - **CLI not found:** install/activate the separate Studio runtime or add its executable directory to `PATH`.
 - **Authentication error:** check `.env` against your Studio API key.
 - **Prediction timeout:** wait for model loading, inspect server output, then increase `UNSLOTH_TIMEOUT_SECONDS` if necessary. This is separate from the launcher's startup timeout.
@@ -119,7 +120,8 @@ python -m streamlit run app.py
 | Path | Purpose |
 | --- | --- |
 | `start.sh`, `start.py` | Combined startup and local setup checks. |
-| `start_model.py` | Original Unsloth model launcher. |
+| `start_model.py` | Unsloth model launcher, with first-run download support. |
+| `model_download.py` | Reuse, download, and validate the trained Hugging Face checkpoint. |
 | `app.py`, `pages/` | Dashboard entry point and pages. |
 | `components.py`, `theme.py` | Existing UI components and styling. |
 | `data_loader.py`, `analytics.py` | Data loading, derived metrics, and observed signals. |
@@ -129,8 +131,8 @@ python -m streamlit run app.py
 | `data/lifeline_validation_decision.jsonl` | Decision-format validation examples used by the contract tests. |
 | `data/DATA_DICTIONARY.md` | Dataset definitions and interpretation. |
 | `data/archive/` | Preserved older B2C inputs; unused by the current dashboard/model. |
-| `models/README.md`, `models/manifest.json` | Model transfer instructions and expected file sizes. |
-| `test_dashboard.py`, `test_start.py` | Offline integration and launcher tests. |
+| `models/README.md`, `models/manifest.json` | Hugging Face download instructions and expected file sizes. |
+| `test_dashboard.py`, `test_start.py`, `test_model_download.py` | Offline integration and launcher tests. |
 
 The original data contain **10,000 accounts**: 7,000 train, 1,500 validation, and 1,500 test. Snapshot: December 31, 2025; outcome window: January–March 2026. These are synthetic data. Unscored accounts remain visible with missing probabilities. Prediction metrics cover only scored accounts, so partial coverage is not a full-portfolio forecast. Historical churn and operational signals are labeled separately from predictions.
 
@@ -147,14 +149,14 @@ Saved outputs are accepted only when their IDs and feature values match current 
 ## Tests
 
 ```bash
-.venv/bin/python -m unittest -v test_dashboard test_start
+.venv/bin/python -m unittest -v test_dashboard test_start test_model_download
 ```
 
 Tests use offline API fixtures and mocked process management. They cover payload/schema compatibility, saved predictions, partial scoring, batch failures/resume, UI display, and startup/shutdown behavior. They do not train, launch the GPU model, or certify model accuracy. Use `python model_api.py --rows 3` for a fresh live smoke test.
 
 ## Preparing the group push
 
-The Git repository includes source, dependencies, docs, current data, saved predictions, and archived inputs. `.gitignore` excludes API keys, virtual environments, OS files, logs, and the trained model directory. The model remains intact locally and must be transferred separately.
+The Git repository includes source, dependencies, docs, current data, saved predictions, and archived inputs. `.gitignore` excludes API keys, virtual environments, OS files, logs, and the trained model directory. The model remains intact locally; groupmates automatically download it from Hugging Face on first startup.
 
 From the repository root, review and then commit/push your changes:
 
@@ -166,4 +168,4 @@ git commit -m "Prepare Lifeline dashboard and model startup for group setup"
 git push
 ```
 
-The largest model weight file is 4,548,221,953 bytes. It cannot be included in a normal GitHub push; see [GitHub's large-file documentation](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github). Git LFS also has [plan-dependent per-file limits](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage), so LFS is not assumed to be available for this checkpoint. Share the model folder directly through your group's file-transfer service instead.
+The largest model weight file is 4,548,221,953 bytes. It cannot be included in a normal GitHub push; see [GitHub's large-file documentation](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github). Git LFS also has [plan-dependent per-file limits](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage), so LFS is not assumed to be available for this checkpoint. The startup scripts download the checkpoint from Hugging Face instead.

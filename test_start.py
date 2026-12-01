@@ -7,10 +7,16 @@ import start
 
 
 class StartupTests(unittest.TestCase):
+    def setUp(self):
+        patcher=patch.object(start,'ensure_model')
+        self.download=patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_check_never_launches(self):
         with patch.object(start,'preflight',return_value={}), patch.object(start,'launch') as launch:
             self.assertEqual(start.main(['--check']),0)
             launch.assert_not_called()
+            self.download.assert_not_called()
 
     def test_dashboard_only_skips_model(self):
         dashboard=Mock(returncode=0)
@@ -22,6 +28,7 @@ class StartupTests(unittest.TestCase):
              patch.object(start,'stop') as stop:
             self.assertEqual(start.main(['--dashboard-only']),0)
             preflight.assert_called_once_with(True)
+            self.download.assert_not_called()
             self.assertEqual(launch.call_count,1)
             self.assertIn('streamlit',launch.call_args.args[0])
             stop.assert_any_call(dashboard)
@@ -38,6 +45,7 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(start.main([]),0)
             self.assertEqual(launch.call_count,1)
             self.assertEqual(stop.call_args_list[1].args,(None,))
+            self.download.assert_not_called()
 
     def test_occupied_dashboard_port_launches_nothing(self):
         with patch.object(start,'preflight',return_value={}), \
@@ -45,6 +53,7 @@ class StartupTests(unittest.TestCase):
              patch.object(start,'launch') as launch:
             self.assertEqual(start.main([]),1)
             launch.assert_not_called()
+            self.download.assert_not_called()
 
     def test_model_start_failure_cleans_up_owned_process(self):
         model=Mock()
@@ -56,6 +65,7 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(start.main([]),1)
             self.assertEqual(launch.call_count,1)
             stop.assert_any_call(model)
+            self.download.assert_called_once_with()
 
     def test_ctrl_c_cleans_up_both_owned_processes(self):
         model=Mock();dashboard=Mock()

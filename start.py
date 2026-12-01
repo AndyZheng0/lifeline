@@ -1,7 +1,6 @@
-"""Start the existing model launcher and dashboard without changing either."""
+"""Download missing model files, then start the model server and dashboard."""
 import argparse
 import importlib.util
-import json
 import os
 from pathlib import Path
 import shutil
@@ -11,10 +10,9 @@ import subprocess
 import sys
 import time
 from urllib.parse import urlparse
+from model_download import ensure_model, missing_model_files
 
 ROOT = Path(__file__).resolve().parent
-MODEL_NAME = 'unsloth_Qwen3.5-2B__project-qwen3.5-customer-churn-new_1796002959'
-MODEL_DIR = ROOT / 'models' / MODEL_NAME
 
 
 def port_open(host, port):
@@ -51,13 +49,10 @@ def preflight(dashboard_only=False):
                            'Use that UNSLOTH_BASE_URL or use --dashboard-only for another server.')
     if not shutil.which('unsloth', path=env['PATH']):
         raise RuntimeError('Unsloth Studio CLI not found. Install Studio separately; see README.md.')
-    if not MODEL_DIR.is_dir():
-        raise RuntimeError(f'Missing model folder: {MODEL_DIR}. See models/README.md for the group transfer.')
-    manifest = json.loads((ROOT/'models/manifest.json').read_text())
-    for item in manifest['files']:
-        path = MODEL_DIR/item['path']
-        if not path.is_file() or path.stat().st_size != item['bytes']:
-            raise RuntimeError(f'Missing/incomplete model file: {item["path"]}. Copy the complete model folder.')
+    if missing_model_files():
+        if importlib.util.find_spec('huggingface_hub') is None:
+            raise RuntimeError('Install the download dependency with python -m pip install -r requirements.txt.')
+        print('Local model is missing or incomplete; normal startup will download it from Hugging Face.', flush=True)
     return env
 
 
@@ -122,6 +117,8 @@ def main(argv=None):
             if port_open('127.0.0.1', 8888):
                 print('Reusing the server on port 8888; it will remain running on exit.', flush=True)
             else:
+                # Complete the download before starting the server timeout clock.
+                ensure_model()
                 print('Starting the existing trained model. Server output follows.', flush=True)
                 model = launch(['-u', str(ROOT/'start_model.py')], env)
                 wait_for_port(model, '127.0.0.1', 8888, args.startup_timeout)

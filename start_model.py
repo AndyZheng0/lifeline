@@ -4,28 +4,19 @@ import shutil
 import subprocess
 from pathlib import Path
 from dotenv import load_dotenv
+from model_download import ensure_model
 
-load_dotenv()
-
-ROOT = Path(__file__).resolve().parent
-
-MODEL_PATH = ROOT / "models" / (
-    "unsloth_Qwen3.5-2B__project-"
-    "qwen3.5-customer-churn-new_1796002959"
-)
+load_dotenv(Path(__file__).resolve().parent / '.env')
 
 HOST = "127.0.0.1"
 PORT = 8888
-
-if not MODEL_PATH.is_dir():
-    raise FileNotFoundError(
-        f"Model not found: {MODEL_PATH}"
-    )
 
 unsloth = shutil.which("unsloth")
 
 if not unsloth:
     raise RuntimeError("Unsloth CLI not found in PATH.")
+
+MODEL_PATH = ensure_model()
 
 env = os.environ.copy()
 env["UNSLOTH_SYSTEMONE_MODEL"] = str(MODEL_PATH)
