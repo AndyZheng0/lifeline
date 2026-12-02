@@ -210,6 +210,49 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn('existing_90_day_churn_score', context)
         self.assertNotIn('customer_id', context['account_measurements'])
 
+    def test_action_center_prioritizes_filtered_segment_actions_through_chat(self):
+        config = {'UNSLOTH_CHAT_URL': 'http://127.0.0.1:9999',
+                  'UNSLOTH_CHAT_MODEL': 'fixture-chat-model',
+                  'UNSLOTH_CHAT_API_KEY': 'test-key'}
+
+        def rank_options(url, **request):
+            self.assertEqual(url, 'http://127.0.0.1:9999/v1/chat/completions')
+            self.assertEqual(request['json']['model'], 'fixture-chat-model')
+            context = json.loads(request['json']['messages'][1]['content'])
+            candidates = context['available_next_steps']
+            order = list(reversed(candidates))[:3]
+            content = json.dumps([{'option_id': option} for option in order])
+            return httpx2.Response(200, json={'choices': [{'message': {'content': content}}]},
+                                   request=httpx2.Request('POST', url))
+
+        with patch.dict(os.environ, config), patch('integrations.httpx2.post', side_effect=rank_options) as post:
+            app = self.app()
+            post.assert_not_called()
+            self.button(app, 'Get segment suggestions').click().run()
+            self.assert_clean(app)
+            context = json.loads(post.call_args.kwargs['json']['messages'][1]['content'])
+            selected = next(segment for segment in segments(self.raw)
+                            if segment['name'] == context['segment'])['data']
+            self.assertEqual(context['account_count'], len(selected))
+            count = int(selected.unresolved_tickets.ge(2).sum())
+            self.assertEqual(context['accounts_by_observed_signal']['Unresolved tickets'], count)
+            self.assertNotIn('customer_id', context)
+            self.assertNotIn(TARGET, context)
+
+            expected = list(reversed(context['available_next_steps'].values()))[:3]
+            rendered = '\n'.join(f'{index}. {step}' for index, step in enumerate(expected, 1))
+            self.assertIn(rendered, [item.value for item in app.markdown])
+            self.assertIn('Qwen-prioritized actions for manual review', [c.value for c in app.caption])
+            app.run()
+            post.assert_called_once()
+            app.text_input(key='global_search').set_value(selected.customer_id.iloc[0]).run()
+            self.assert_clean(app)
+            self.assertNotIn(rendered, [item.value for item in app.markdown])
+            self.button(app, 'Get segment suggestions').click().run()
+            context = json.loads(post.call_args.kwargs['json']['messages'][1]['content'])
+            self.assertEqual(context['account_count'], 1)
+            self.assertEqual(post.call_count, 2)
+
     def test_ui_saved_predictions_and_live_resume(self):
         app=self.app()
         self.assertEqual(len(app.session_state['predictions']),1500)

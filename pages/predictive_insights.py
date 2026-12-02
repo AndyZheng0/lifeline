@@ -5,10 +5,10 @@ from theme import chart,VIOLET,space
 from components import insights,profile,LABELS
 
 def render(d,base,explanations):
-    st.title('Predictive Insights');st.caption('Understand account outcomes, model risk when available, and financial exposure.')
+    st.title('Predictive Insights', anchor=False);st.caption('Understand account outcomes, model risk when available, and financial exposure.')
     insights(d,explanations,'predict_page');space()
     with st.container(border=True):
-        st.subheader('Compare customer groups')
+        st.subheader('Compare customer groups', anchor=False)
         by=st.radio('Group by',['industry','plan_type'],format_func=LABELS.get,horizontal=True,key='predict_group')
         field='churn_probability' if 'churn_probability' in d and d.churn_probability.notna().any() else TARGET
         g=d.groupby(by,as_index=False)[field].mean().sort_values(field);g[field]*=100

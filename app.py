@@ -31,7 +31,7 @@ with st.sidebar:
 
 # Define callbacks now; navigation runs after shared data and filters are prepared.
 def home():
-    st.title('Action Center');st.caption('Focus on the customers and actions that matter most.')
+    st.title('Action Center', anchor=False);st.caption('Focus on the customers and actions that matter most.')
     a,b=st.columns([3,1],vertical_alignment='center')
     with b: st.download_button('Export selection',filtered.to_csv(index=False),'lifeline_selection.csv','text/csv',use_container_width=True)
     metric_cards(filtered,base,threshold);space();carousel(filtered,base,explanations);space();insights(filtered,explanations,'home');space()
@@ -46,7 +46,7 @@ nav=st.navigation([st.Page(home,title='Action Center',icon=':material/home:',def
 
 # Expire outputs before choosing which accounts still need predictions.
 if st.session_state.get('prediction_versions') != versions:
-    for key in ['predictions','explanations','prediction_time','model_status','account_suggestions']:
+    for key in ['predictions','explanations','prediction_time','model_status','account_suggestions','segment_suggestions']:
         st.session_state.pop(key, None)
     st.session_state['prediction_versions']=versions
     if saved_path.exists():
@@ -133,7 +133,7 @@ with st.sidebar:
     st.caption(f'{len(filtered):,} of {len(base):,} accounts selected')
     if status: st.error(status)
 if filtered.empty and nav.title!='Model + Settings':
-    st.title(nav.title);st.info('No accounts match your filters. Adjust the sidebar filters or clear the search.');st.stop()
+    st.title(nav.title, anchor=False);st.info('No accounts match your filters. Adjust the sidebar filters or clear the search.');st.stop()
 if scored:
     count=int(filtered.churn_probability.notna().sum())
     st.info(f'Model predictions available for {count:,} of {len(filtered):,} selected accounts. '

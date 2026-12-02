@@ -1,11 +1,14 @@
+from hashlib import sha256
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 from analytics import segments, signal_summary, money
 from data_loader import TARGET
-from integrations import SuggestionError, generate_retention_actions, suggestion_settings
-from theme import VIOLET, RED, AMBER, GREEN, CYAN, MUTED, chart, kpis, action, space
+from integrations import (SuggestionError, generate_retention_actions,
+                          generate_segment_retention_actions, suggestion_settings)
+from theme import VIOLET, RED, AMBER, GREEN, CYAN, MUTED, chart, kpis, space
 
 LABELS={'industry':'Industry','plan_type':'Plan','billing_cycle':'Billing cycle','company_size':'Employees','monthly_plan_cost':'Monthly revenue','usage_change_90d_pct':'Usage change (90d)','support_tickets_90d':'Support tickets (90d)','unresolved_tickets':'Open tickets','customer_id':'Customer ID','dataset_split':'Dataset split','churn_probability':'Churn probability','expected_mrr_exposure':'Expected MRR exposure','risk_tier':'Risk level','prediction_source':'Prediction source','observed_signals':'Observed signals','manual_action':'Suggested manual action','avg_monthly_usage_hours':'Monthly usage hours','monthly_active_users':'Active users','days_since_last_activity':'Days since last activity','core_feature_adoption_pct':'Core feature adoption','avg_resolution_hours':'Resolution hours','satisfactory_resolution_pct':'Satisfactory resolutions','late_payments_6mo':'Late payments (6mo)','recent_price_increase_pct':'Price increase (6mo)','billing_disputes_6mo':'Billing disputes (6mo)','subscription_start_date':'Subscription start','tenure_days':'Tenure days'}
 
@@ -56,7 +59,7 @@ def segment_card(s,base,explanations,key):
     if d.empty: st.info('No accounts match this segment and the current filters.'); return
     left,right=st.columns([1,1.15],gap='large')
     with left:
-        st.subheader(s['name']); st.caption(s['definition'])
+        st.subheader(s['name'], anchor=False); st.caption(s['definition'])
         st.write(f"**{len(d):,} accounts** · {len(d)/len(base):.1%} of full portfolio")
         rate=d.churn_probability.mean() if scored else d[TARGET].mean()
         label='Mean predicted risk' if scored else 'Observed churn'
@@ -83,16 +86,50 @@ def segment_card(s,base,explanations,key):
                 st.write(f"• {r['Signal']} · {r['Share (%)']:.1f}% of segment")
             st.caption('Observed characteristics, not model explanations.')
     with right:
-        st.subheader('Suggested retention actions')
-        st.caption('Rule-based recommendations based on segment characteristics.')
+        st.subheader('Suggested retention actions', anchor=False)
+        segment_suggestions(s, key)
 
-        for title, desc, why in s['actions']:
-            action(title, desc, why)
+
+def segment_suggestions(segment, key):
+    try:
+        url, model, _ = suggestion_settings()
+    except SuggestionError:
+        st.caption('Connect Unsloth chat in Model + Settings to get suggestions.')
+        return
+
+    accounts = segment['data']
+    selection = accounts.filter(items=['customer_id', 'churn_probability'])
+    fingerprint = sha256(pd.util.hash_pandas_object(selection, index=False).values.tobytes()).hexdigest()
+    cache_key = (key, fingerprint, url, model)
+    suggestions = st.session_state.setdefault('segment_suggestions', {})
+    if st.button('Refresh segment suggestions' if cache_key in suggestions else 'Get segment suggestions',
+                 key=f'{key}_suggestions'):
+        try:
+            with st.spinner('Getting segment retention suggestions…'):
+                result = generate_segment_retention_actions(segment['name'], segment['definition'], accounts)
+                # Keep only the most recent result for each segment and page.
+                for previous in [entry for entry in suggestions if entry[0] == key]:
+                    suggestions.pop(previous)
+                suggestions[cache_key] = result
+        except SuggestionError as exc:
+            st.warning(str(exc))
+
+    if cache_key in suggestions:
+        steps, ranked = suggestions[cache_key]
+        if steps:
+            st.markdown('\n'.join(f'{index}. {step}' for index, step in enumerate(steps, 1)))
+            st.caption('Qwen-prioritized actions for manual review' if ranked
+                       else 'Qwen did not return a valid ranking. Showing actions based on segment measurements.')
+        else:
+            st.info('No measured signals matched the available retention actions.')
+    else:
+        st.caption('Prioritize next steps using the measurements for the accounts in this segment.')
+
 
 def carousel(d,base,explanations,key='home'):
     items=[s for s in segments(d) if not s['data'].empty]
     with st.container(border=True):
-        st.subheader('Customer Segment Preview')
+        st.subheader('Customer Segment Preview', anchor=False)
         st.caption('Explore overlapping operational signals and practical next steps. Ranked by '+('expected MRR exposure.' if 'churn_probability' in d else 'total monthly revenue, not predicted risk.'))
         if not items: st.info('No segments match the selected accounts.');return
         state=f'{key}_idx'; st.session_state.setdefault(state,0); st.session_state[state]%=len(items)
@@ -108,7 +145,7 @@ def carousel(d,base,explanations,key='home'):
 def insights(d,explanations,key='insights'):
     scored='churn_probability' in d and d.churn_probability.notna().any()
     with st.container(border=True):
-        st.subheader('Predictive Insights')
+        st.subheader('Predictive Insights', anchor=False)
         st.caption('Historical outcomes and observed signals until the model is connected.' if not scored else 'Model outputs describe associations, not proven causes.')
         choice=st.segmented_control('Insight view',['Risk Overview','Revenue at Risk','Churn Drivers'],default='Risk Overview',label_visibility='collapsed',key=f'{key}_view') or 'Risk Overview'
         if choice=='Risk Overview':
@@ -145,7 +182,7 @@ def insights(d,explanations,key='insights'):
             st.dataframe(g.sort_values('Accounts',ascending=False),hide_index=True,use_container_width=True,column_config={'Monthly revenue':st.column_config.NumberColumn(format='$%.0f'),'Share (%)':st.column_config.NumberColumn(format='%.1f%%'),'Observed churn rate (%)':st.column_config.NumberColumn(format='%.1f%%')})
 
 def account_table(d,explanations,key='accounts',full=False):
-    st.subheader('Customer Accounts')
+    st.subheader('Customer Accounts', anchor=False)
     st.caption('Select an account to explore its profile. '+('Ranked by expected monthly revenue exposure.' if 'churn_probability' in d else 'Manual review ordered by observed signal count and monthly revenue; not predicted risk.'))
     scored='churn_probability' in d and d.churn_probability.notna().any()
     # Additional local filters, on top of portfolio filters.
@@ -191,7 +228,7 @@ def account_table(d,explanations,key='accounts',full=False):
 def profile(d,explanations,key):
     r=d.iloc[0];scored='churn_probability' in d and pd.notna(r.churn_probability)
     with st.container(border=True):
-        st.subheader(r.customer_id);st.caption(f'{r.industry} · {r.plan_type} · {r.company_size:,} employees · {r.billing_cycle}')
+        st.subheader(r.customer_id, anchor=False);st.caption(f'{r.industry} · {r.plan_type} · {r.company_size:,} employees · {r.billing_cycle}')
         kpis([('$','Monthly revenue',money(r.monthly_plan_cost),'Monthly-equivalent USD'),('↗','Usage change',f'{r.usage_change_90d_pct:+.1f}%','Trailing 90 days vs preceding 90'),('◇','Churn probability',f'{r.churn_probability:.1%}' if scored else 'Pending','Model '+('output' if scored else 'not connected'))])
         if scored and 'prediction_source' in d: st.caption('Prediction source: '+r.prediction_source)
         a,b=st.columns(2)
