@@ -77,7 +77,7 @@ def generate_segment_retention_actions(name, definition, accounts):
         matched = int(signals[signal](accounts).fillna(False).sum())
         if matched:
             counts[signal] = matched
-            candidates[signal] = f'{signal} affects {matched:,} of {len(accounts):,} accounts. {action}'
+            candidates[signal] = f'{matched:,} of {len(accounts):,} accounts flagged for {signal.lower()}. {action}'
 
     context = {
         'segment': name,
@@ -95,10 +95,11 @@ def generate_segment_retention_actions(name, definition, accounts):
         context, candidates,
         'Prioritize practical actions for this segment using the measured signals and how many accounts they affect. '
         'Signal groups can overlap and the churn score, when present, is for scored accounts only.',
+        max_tokens=512,
     )
 
 
-def rank_retention_actions(context, candidates, priority):
+def rank_retention_actions(context, candidates, priority, *, max_tokens=128):
     if not candidates:
         return [], False
 
@@ -107,7 +108,7 @@ def rank_retention_actions(context, candidates, priority):
     instructions = (
         f'Rank the {count} most useful supplied next steps. {priority} '
         f'Return exactly {count} distinct option IDs from available_next_steps in order. '
-        'Use a JSON array of objects with an option_id field. Use only the supplied IDs. '
+        'Return a JSON array of option ID strings only. Do not copy descriptions. '
         'The dashboard will display the provided wording for each option.'
     )
     try:
@@ -117,7 +118,7 @@ def rank_retention_actions(context, candidates, priority):
             json={
                 'model': model,
                 'stream': False,
-                'max_tokens': 128,
+                'max_tokens': max_tokens,
                 'temperature': 0.2,
                 'chat_template_kwargs': {'enable_thinking': False},
                 'messages': [
